@@ -1,0 +1,26 @@
+{
+    email {$ACME_EMAIL:admin@localhost}
+}
+
+{$BRANDUP_DOMAIN} {
+    encode zstd gzip
+
+    @api path /api/*
+    handle @api {
+        reverse_proxy api:8000
+    }
+
+    handle {
+        root * /srv/brandup
+        try_files {path} {path}/ /index.html
+        header {
+            -Server
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "strict-origin-when-cross-origin"
+            X-Frame-Options "DENY"
+            Permissions-Policy "camera=(), microphone=(), geolocation=()"
+            Strict-Transport-Security "max-age=63072000; includeSubDomains"
+        }
+        file_server
+    }
+}

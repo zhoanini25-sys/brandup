@@ -1,0 +1,187 @@
+name: brandup-web
+
+x-brandup-environment: &brandup-environment
+  BRANDUP_ENV: production
+  BRANDUP_SERVICE_NAME: brandup-api
+  BRANDUP_API_PREFIX: /api/v1
+  BRANDUP_LOG_LEVEL: INFO
+  BRANDUP_DATABASE_URL: postgresql+asyncpg://brandup:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/web/.env}@postgres:5432/brandup
+  BRANDUP_REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/web/.env}@redis:6379/0
+  BRANDUP_ALLOWED_ORIGINS: https://${BRANDUP_DOMAIN:?Set BRANDUP_DOMAIN in deploy/web/.env}
+  BRANDUP_TRUSTED_HOSTS: ${BRANDUP_DOMAIN:?Set BRANDUP_DOMAIN in deploy/web/.env}
+  BRANDUP_PUBLIC_BASE_URL: https://${BRANDUP_DOMAIN:?Set BRANDUP_DOMAIN in deploy/web/.env}
+  BRANDUP_AUTH_MODE: session
+  BRANDUP_SESSION_COOKIE_NAME: __Host-brandup_session
+  BRANDUP_SESSION_TTL_HOURS: "24"
+  BRANDUP_SECRET_KEY: ${BRANDUP_SECRET_KEY:?Generate BRANDUP_SECRET_KEY in deploy/web/.env}
+  BRANDUP_REQUEST_BODY_MAX_BYTES: "1048576"
+  BRANDUP_INTEGRATIONS_DELIVERY_ENABLED: ${BRANDUP_INTEGRATIONS_DELIVERY_ENABLED:-false}
+  BRANDUP_GOOGLE_OAUTH_CLIENT_ID: ${BRANDUP_GOOGLE_OAUTH_CLIENT_ID:-}
+  BRANDUP_GOOGLE_OAUTH_CLIENT_SECRET: ${BRANDUP_GOOGLE_OAUTH_CLIENT_SECRET:-}
+  BRANDUP_META_OAUTH_CLIENT_ID: ${BRANDUP_META_OAUTH_CLIENT_ID:-}
+  BRANDUP_META_OAUTH_CLIENT_SECRET: ${BRANDUP_META_OAUTH_CLIENT_SECRET:-}
+  BRANDUP_META_GRAPH_API_VERSION: ${BRANDUP_META_GRAPH_API_VERSION:-v27.0}
+  BRANDUP_INTEGRATIONS_HTTP_TIMEOUT_SECONDS: "20"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: brandup
+      POSTGRES_USER: brandup
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/web/.env}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - brandup_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brandup -d brandup"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks: [brandup_backend]
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/web/.env}
+    command: ["sh", "-c", "exec redis-server --save '' --appendonly no --maxmemory 256mb --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [brandup_backend]
+    logging: *default-logging
+
+  migrator:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    environment: *brandup-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [brandup_backend]
+    logging: *default-logging
+
+  api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "2"
+      - --proxy-headers
+      - --forwarded-allow-ips=172.30.0.2
+      - --limit-concurrency=80
+      - --backlog=1024
+      - --timeout-keep-alive=5
+      - --timeout-graceful-shutdown=30
+      - --limit-max-requests=10000
+      - --limit-max-requests-jitter=1000
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment: *brandup-environment
+    expose: ["8000"]
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      brandup_backend:
+        ipv4_address: 172.30.0.3
+    logging: *default-logging
+
+  integrations-worker:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment: *brandup-environment
+    profiles: [integrations]
+    depends_on:
+      api:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    networks: [brandup_backend]
+    logging: *default-logging
+
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      BRANDUP_DOMAIN: ${BRANDUP_DOMAIN:?Set BRANDUP_DOMAIN in deploy/web/.env}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../dist:/srv/brandup:ro
+      - brandup_caddy_data:/data
+      - brandup_caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      brandup_edge: {}
+      brandup_backend:
+        ipv4_address: 172.30.0.2
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *default-logging
+
+volumes:
+  brandup_postgres_data:
+  brandup_caddy_data:
+  brandup_caddy_config:
+
+networks:
+  brandup_edge:
+    driver: bridge
+  brandup_backend:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

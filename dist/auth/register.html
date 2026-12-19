@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#ffde59" />
+  <meta name="description" content="Create your BrandUp demo profile." />
+  <title>BrandUp — Create account</title>
+  <link rel="icon" type="image/png" href="../favicon.png" />
+  <link rel="stylesheet" href="auth.css" />
+</head>
+<body class="auth-page auth-page--register" data-auth-page="register">
+  <main class="auth-stage" aria-label="Create a BrandUp profile">
+    <select class="auth-language" data-auth-language aria-label="Language" title="Language">
+      <option value="en">English</option><option value="fr">Français</option><option value="ar">العربية</option>
+    </select>
+    <section class="auth-card" aria-labelledby="auth-title">
+      <header class="auth-heading">
+        <div>
+          <p class="auth-kicker" data-i18n="registerKicker">MAKE IT HAPPEN</p>
+          <h1 class="auth-title" id="auth-title" data-i18n="registerTitle">Give your idea a place to grow.</h1>
+          <p class="auth-subtitle" data-i18n="registerSub">Create your demo profile and explore the BrandUp experience.</p>
+        </div>
+      </header>
+      <form data-auth-form novalidate>
+        <div class="auth-fields">
+          <div class="auth-field">
+            <label for="fullName" data-i18n="fullName">Full name</label>
+            <input id="fullName" name="fullName" type="text" autocomplete="name" placeholder="Your name" data-i18n-placeholder="fullNamePlaceholder" required />
+          </div>
+          <div class="auth-field">
+            <label for="email" data-i18n="email">Email address</label>
+            <input class="ltr" id="email" name="email" type="email" autocomplete="email" placeholder="name@example.com" data-i18n-placeholder="emailPlaceholder" required />
+          </div>
+          <div class="auth-field">
+            <label for="username" data-i18n="username">Username</label>
+            <input class="ltr" id="username" name="username" type="text" autocomplete="username" placeholder="Enter your username" data-i18n-placeholder="usernamePlaceholder" required />
+          </div>
+          <div class="auth-field">
+            <label for="password" data-i18n="password">Password</label>
+            <div class="auth-password-wrap">
+              <input class="ltr" id="password" name="password" type="password" autocomplete="new-password" minlength="6" placeholder="Enter your password" data-i18n-placeholder="passwordPlaceholder" required />
+              <button class="auth-show-password" type="button" data-show-password="password">Show</button>
+            </div>
+          </div>
+          <div class="auth-field full">
+            <label for="confirmPassword" data-i18n="confirmPassword">Confirm password</label>
+            <div class="auth-password-wrap">
+              <input class="ltr" id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="6" placeholder="Enter it again" data-i18n-placeholder="confirmPlaceholder" required />
+              <button class="auth-show-password" type="button" data-show-password="confirmPassword">Show</button>
+            </div>
+          </div>
+        </div>
+        <button type="submit" class="auth-submit" data-i18n="registerButton">Create demo profile</button>
+        <div class="auth-status" data-auth-status role="status" aria-live="polite"></div>
+        <p class="auth-demo-note" data-i18n="registrationNote">Registration is a front-end preview only. No account is stored. Use the demo login credentials to enter.</p>
+        <div class="auth-links">
+          <p><span data-i18n="haveAccount">Already have an account?</span> <a class="auth-link" href="login.html" data-auth-transition data-i18n="goLogin">Sign in</a></p>
+          <span class="auth-form-help">AI · Marketing · Design</span>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="auth.js" defer></script>
+</body>
+</html>
